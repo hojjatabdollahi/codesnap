@@ -1,9 +1,9 @@
+use anyhow::{anyhow, Error};
 use arboard::ImageData;
 #[cfg(target_os = "linux")]
 use std::io::Write;
 #[cfg(target_os = "linux")]
 use std::process::Command;
-use anyhow::{anyhow, Error};
 
 pub struct Clipboard {
     #[cfg(not(target_os = "linux"))]
@@ -48,9 +48,10 @@ impl Clipboard {
                         stdin.write_all(cursor.get_ref())?;
                     }
 
-                    command
-                        .wait()
-                        .map_err(|e| anyhow!("Failed to copy image to clipboard: {}", e))?;
+                    // Drop stdin by taking it, then detach the process.
+                    // wl-copy stays alive to serve clipboard content, so we
+                    // must not .wait() or the caller will hang indefinitely.
+                    drop(command.stdin.take());
                 }
                 _ => {
                     let mut temp = tempfile::NamedTempFile::new()?;
@@ -90,9 +91,9 @@ impl Clipboard {
                         stdin.write_all(text.as_bytes())?;
                     }
 
-                    command
-                        .wait()
-                        .map_err(|e| anyhow!("Failed to copy text to clipboard: {}", e))?;
+                    // Don't .wait() — wl-copy stays alive to serve clipboard
+                    // content and would block indefinitely.
+                    drop(command.stdin.take());
                 }
                 _ => {
                     let mut command = Command::new("xclip")
